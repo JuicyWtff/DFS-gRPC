@@ -1,0 +1,68 @@
+syntax = "proto3";
+package storage;
+
+service StorageService{
+    rpc Ping (Empty) returns (HealthCheck);
+    rpc RegisterPeer (PeerInfo) returns (PeerList);
+    rpc GetIndex (Empty) returns (FileIndex);
+    rpc SyncFileEntry (FileEntry) returns (SyncAck);
+    rpc CheckCapacity (CapacityRequest) returns (CapacityResponse);
+    rpc Upload (stream FileChunk) returns (UploadStatus);
+    rpc Download (DownloadRequest) returns (stream FileChunk);
+}
+
+// --- Red ---
+message Empty {}
+
+message HealthCheck {
+    bool alive = 1;
+    string node_id = 2;
+}
+
+message PeerInfo {
+    string address = 1;
+}
+
+message PeerList {
+    repeated string addresses = 1;
+}
+
+// --- Índice ---
+message FileEntry {
+    string filename = 1;
+    string node = 2;
+    int64 file_size = 3;
+}
+
+message FileIndex {
+    repeated FileEntry entries = 1;
+}
+
+message SyncAck {
+    bool ok = 1;
+}
+
+// --- Balanceo ---
+message CapacityRequest {
+    int64 file_size_bytes = 1;
+}
+
+message CapacityResponse {
+    bool available = 1;
+    int64 free_space_bytes = 2;
+}
+
+// --- Archivos ---
+message FileChunk {
+    string filename = 1;
+    bytes content = 2;
+}
+
+message UploadStatus {
+    string message = 1;
+    bool success = 2;
+}
+
+message DownloadRequest {
+    string filename = 1;
+}
