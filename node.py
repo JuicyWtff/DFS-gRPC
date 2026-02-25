@@ -245,3 +245,141 @@ class StorageServicer (storage_pb2_grpc.StorageServiceServicer):
                 if not piece:
                     break
                 yield storage_pb2.FileChunk(content= piece)
+
+
+#INTERFAZ WEB
+app = Flask(__name__)
+
+@app.route("/")
+def index():
+    with lock:
+        files = dict(file_index)
+        node_list = [MY_GRPC_ADDR] + [p for p in peers if p != MY_GRPC_ADDR]
+    return render_template("index.html", files=files, nodes=node_list)
+
+@app.route("/status")
+def status():
+    with lock:
+        node_list = [MY_GRPC_ADDR] + list(peers)
+    result = {}
+    for node in node_list:
+        if node == MY_GRPC_ADDR:
+            result[node] = {"alive": True, "free_space": get_free_space()}
+        else:
+            alive = peer_alive(node)
+            free = 0
+            if alive:
+                try:
+                    stub = make_stub(node)
+                    resp = stub.CheckCapacity(
+                        storage_pb2.CapacityRequest(file_size_bytes=0), timeout=2)
+                    free = resp.free_space_bytes
+                except Exception:
+                    pass
+                result[node] = {"alive": alive, "free_space": free}
+    return jsonify(result)
+
+@app.route("/upload", methods=["POST"])
+def upload():
+    if "file" not in request.files:
+        return jsonify({"error": "No file part"}), 400
+
+    file = request.files["file"]
+    if file.filename == "":
+        return jsonify({"error": "No selected file"}), 400
+
+    file_bytes = file.read()
+    filename = file.filename
+    file_size = len(file_bytes)
+    print(f"SUBIDA Archivo: {filename} ({file_size} bytes)")
+    print(f"Buscando nodo con espacio...(debug)")
+
+    target_node = find_best_node(file_size)
+
+    if target_node is None:
+        print(f"Ningún nodo tiene espacio suficiente(debug)")
+        return jsonify({"error": "Ningún nodo tiene espacio suficiente(debug)"}), 507
+    
+    print(f"Nodo elegido: {target_node} (debug)")
+
+    success = upload_to_peer(target_node, filename, file_bytes)
+
+    if not success:
+        return jsonify({"error": f"Fallo al subir"}), 500
+    
+    with lock:
+        file_index[filename] = {"node": target_node, "file_size": file_size}
+
+    broadcast_file_entry(filename, target_node, file_size)
+
+    print(f"Subida con éxito")
+    return redirect(url_for("index"))
+
+
+@app.route("/download/<filename>")
+def download(filename):
+    with lock:
+        info = file_index.get(filename)
+    
+    if not info:
+        return jsonify({"error": "Archivo no encontrado en el índice"}), 404
+    
+    target_node = info["node"]
+
+    if target_node == MY_GRPC_ADDR:
+        local_path = os.path.join(STORAGE_DIR, filename)
+        if os.path.exists(local_path):
+            return send_file(local_path, as_attachment=True, download_name=filename)
+        else:
+            return jsonify({"error": "Archivo en índice pero no en disco"}), 500
+        
+    try:
+        stub = make_stub(target_node)
+        stream = stub.Download(storage_pb2.DownloadRequest(filename=filename), timeout=30)
+        buf = io.BytesIO()
+        for chunk in stream:
+            buf.write(chunk.content)
+        buf.seek(0)
+        return send_file(buf, as_attachment=True, download_name=filename)
+    except Exception as e:
+        print(f"Descarga fallida:{e}")
+        return jsonify({
+            "error": f"Nodo {target_node} no disponible"
+        }),503
+    
+#ARRANQUE DEL NODO
+def start_grpc_server(port: int):
+    server = grpc.server(futures.ThreadPoolExecutor(max_workers=20))
+    storage_pb2_grpc.add_StorageServiceServicer_to_server(StorageServicer(), server)
+    server.add_insecure_port(f"[::]:{port}")
+    server.start()
+    print(f"[gRPC] Servidor escuchando en puerto {port}")
+    return server
+
+if __name__ == "__main__":
+    if len(sys.argv) < 4:
+        print("Ejemplo: python node.py 50050 8001 50 localhost:50051")
+        sys.exit(1)
+    
+    grpc_port = int(sys.argv[1])
+    web_port = int(sys.argv[2])
+    storage_mb = int(sys.argv[3])
+    seed = sys.argv[4] if len(sys.argv) > 4 else None
+
+    MY_GRPC_ADDR = f"localhost:{grpc_port}"
+    MY_WEB_PORT = web_port
+    NODE_NAME = f"Nodo_{grpc_port}"
+    STORAGE_DIR = f"nodefiles_{grpc_port}"
+    STORAGE_LIMIT_BYTES = storage_mb * 1024 * 1024
+
+    os.makedirs(STORAGE_DIR, exist_ok=True)
+
+    grpc_server = start_grpc_server(grpc_port)
+    time.sleep(0.5)
+
+    if seed:
+        join_network(seed)
+    else:
+        print("Arrancando como primer nodo de la red")
+
+    app.run(host="0.0.0.0", port=MY_WEB_PORT, debug=False, threaded=True)
