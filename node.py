@@ -162,3 +162,86 @@ def join_network(seed_address: str):
     except Exception as e:
         print(f"ERROR No se pudo conectar al seed {seed_address}: {e}")
 
+
+#SERVIDOR GRPC
+
+class StorageServicer (storage_pb2_grpc.StorageServiceServicer):
+
+    def Ping(self, request, context):
+        return storage_pb2.HealthCheck(alive=True, node_id=NODE_NAME)
+
+    def RegisterPeer(self, request, context):
+        addr = request.address
+        if addr and addr != MY_GRPC_ADDR:
+            with lock:
+                peers.add(addr)
+            print(f"Peer registrado: {addr}")
+        with lock:
+            known = list(peers | {MY_GRPC_ADDR})
+        return storage_pb2.PeerList(addresses=known)
+    
+    def GetIndex(self, request, context):
+        with lock:
+            entries = [
+                storage_pb2.FileEntry(
+                    filename=fn,
+                    node=info["node"],
+                    file_size=info["file_size"]
+                )
+                for fn, info in file_index.items()
+            ]
+        return storage_pb2.FileIndex(entries=entries)
+    
+    def SyncFileEntry(self, request, context):
+        with lock:
+            file_index[request.filename] = {
+                "node": request.node,
+                "file_size": request.file_size
+            }
+        print(f"ÍNDICE Sincronizado: {request.filename} → {request.node}")
+        return storage_pb2.SyncAck(ok=True)
+    
+    def CheckCapacity(self, request, context):
+        free = get_free_space()
+        available = free >= request.file_size_bytes
+        return storage_pb2.CapacityResponse(
+            available=available,
+            free_space_bytes=free
+        )
+    
+    def Upload(self, request_iterator, context):
+        data = bytearray()
+        filename =""
+        
+        for chunk in request_iterator:
+            if chunk.filename:
+                filename = chunk.filename
+            if chunk.content:
+                data.extend(chunk.content)
+
+        if not filename:
+            return storage_pb2.UploadStatus(
+                message="No filename provided", success=False
+            )
+        if len(data) > get_free_space():
+            return storage_pb2.UploadStatus(message="Not enough space", success=False)
+
+        path = os.path.join(STORAGE_DIR, filename)
+        with open(path, "wb") as f:
+            f.write(data)
+        print(f"ARCHIVO Guardado: {filename} ({len(data)} bytes)")
+        return storage_pb2.UploadStatus(message="OK", success=True)
+    
+    def Download(self, request, context):
+        path = os.path.join(STORAGE_DIR, request.filename)
+        if not os.path.exists(path):
+            context.set_code(grpc.StatusCode.NOT_FOUND)
+            context.set_details(f"{request.filename} not found")
+            return
+        
+        with open(path, "rb") as f:
+            while True:
+                piece = f.read(CHUNK_SIZE)
+                if not piece:
+                    break
+                yield storage_pb2.FileChunk(content= piece)
