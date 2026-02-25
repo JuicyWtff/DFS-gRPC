@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Archivos Distribuido</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+</head>
+<body>
+
+<!-- Topbar -->
+<div class="topbar">
+    <div class="topbar-brand">
+        <div class="icon">
+            <i data-lucide="database"></i>
+        </div>
+        <h1>Sistema de Archivos Distribuido <span>/ Prog. Distribuida y Aplicada</span></h1>
+    </div>
+    <div class="nodes-row">
+        <span class="nodes-label">Nodos:</span>
+        {% for node in nodes %}
+        <div class="node-chip">
+            <span class="node-dot"></span>
+            {{ node.split(':')[1] }}
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<div class="main">
+
+    <div>
+        <div class="card">
+            <div class="card-header">
+                <i data-lucide="upload-cloud"></i>
+                <h2>Subir archivo</h2>
+            </div>
+            <div class="card-body">
+                <form action="/upload" method="post" enctype="multipart/form-data">
+                    <div class="drop-zone" id="drop-zone">
+                        <input type="file" name="file" required id="file-input">
+                        <i data-lucide="folder-open" class="drop-icon-svg"></i>
+                        <p>Arrastra un archivo aquí<br>o <strong>haz clic para seleccionar</strong></p>
+                        <div id="selected-filename"></div>
+                    </div>
+                    <button type="submit" class="btn-upload">
+                        <i data-lucide="upload"></i>
+                        Subir archivo
+                    </button>
+                </form>
+
+                <div class="mini-stats">
+                    <div class="mini-stat">
+                        <div class="mini-stat-value">{{ files|length }}</div>
+                        <div class="mini-stat-label">Archivos</div>
+                    </div>
+                    <div class="mini-stat">
+                        <div class="mini-stat-value">{{ nodes|length }}</div>
+                        <div class="mini-stat-label">Nodos</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <i data-lucide="hard-drive"></i>
+            <h2>Archivos almacenados</h2>
+        </div>
+        <div class="files-list">
+            {% for filename, info in files.items() %}
+            <div class="file-row">
+                <div class="file-icon-wrap">
+                    {% if filename.endswith(('.png','.jpg','.jpeg','.gif','.webp')) %}
+                        <i data-lucide="image"></i>
+                    {% elif filename.endswith('.pdf') %}
+                        <i data-lucide="file-text"></i>
+                    {% elif filename.endswith(('.mp3','.wav','.ogg')) %}
+                        <i data-lucide="music"></i>
+                    {% elif filename.endswith(('.zip','.rar','.tar')) %}
+                        <i data-lucide="archive"></i>
+                    {% elif filename.endswith(('.txt','.md')) %}
+                        <i data-lucide="file"></i>
+                    {% elif filename.endswith(('.py','.js','.ts','.html','.css')) %}
+                        <i data-lucide="code"></i>
+                    {% else %}
+                        <i data-lucide="file-question"></i>
+                    {% endif %}
+                </div>
+                <div class="file-info">
+                    <div class="file-info-name">{{ filename }}</div>
+                    <div class="file-info-node">
+                        Nodo: <span class="node-tag">{{ info.node }}</span>
+                        · {{ (info.file_size / 1024) | round(1) }} KB
+                    </div>
+                </div>
+                <a href="/download/{{ filename }}" class="btn-download">
+                    <i data-lucide="download"></i>
+                    Descargar
+                </a>
+            </div>
+            {% else %}
+            <div class="empty-state">
+                <i data-lucide="inbox" class="empty-icon-svg"></i>
+                <p>No hay archivos guardados aún.<br>Sube el primero desde el panel izquierdo.</p>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+</div>
+
+<div class="toast" id="toast">
+    <i data-lucide="check-circle"></i>
+    <span id="toast-msg"></span>
+</div>
+
+<script src="{{ url_for('static', filename='main.js') }}"></script>
+<script>lucide.createIcons();</script>
+</body>
+</html>
