@@ -3,7 +3,6 @@ import sys
 import io
 import time
 import threading
-import argparse
 import grpc
 from concurrent import futures
 
@@ -11,6 +10,8 @@ from flask import Flask, render_template, request, send_file, redirect, url_for,
 
 import storage_pb2
 import storage_pb2_grpc
+
+import socket 
 
 CHUNK_SIZE = 1024 * 1024  # 1 MB
 
@@ -68,8 +69,6 @@ def broadcast_file_entry(filename: str, node: str, file_size: int):
 
 
 def find_best_node(file_size: int) -> str | None:
-    candidates = []
-
     with lock:
         peer_list = list(peers)
 
@@ -128,8 +127,7 @@ def join_network(seed_address: str):
         with lock:
             for addr in resp.addresses:
                 if addr and addr != MY_GRPC_ADDR:
-                    peers.add(addr)
-            peers.add(seed_address)
+                    peers.add(addr)   
 
         print(f"Conectado via {seed_address}")
         with lock:
@@ -161,6 +159,16 @@ def join_network(seed_address: str):
     
     except Exception as e:
         print(f"ERROR No se pudo conectar al seed {seed_address}: {e}")
+
+def get_my_ip():
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
 
 
 #SERVIDOR GRPC
@@ -276,7 +284,7 @@ def status():
                     free = resp.free_space_bytes
                 except Exception:
                     pass
-                result[node] = {"alive": alive, "free_space": free}
+            result[node] = {"alive": alive, "free_space": free}
     return jsonify(result)
 
 @app.route("/upload", methods=["POST"])
@@ -366,7 +374,7 @@ if __name__ == "__main__":
     storage_mb = int(sys.argv[3])
     seed = sys.argv[4] if len(sys.argv) > 4 else None
 
-    MY_GRPC_ADDR = f"localhost:{grpc_port}"
+    MY_GRPC_ADDR = f"{get_my_ip()}:{grpc_port}"
     MY_WEB_PORT = web_port
     NODE_NAME = f"Nodo_{grpc_port}"
     STORAGE_DIR = f"nodefiles_{grpc_port}"
